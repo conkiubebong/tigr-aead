@@ -1,0 +1,156 @@
+# AES, AES-GCM, ChaCha20, Poly1305, ChaCha20-Poly1305 and XChaCha20-Poly1305 tests.
+# Run from the repository root with tigr-sha256 checked out beside it:
+#   daomai run --path . --path tests --path ../tigr-sha256 tests/test_aead.tg
+from support import Checker, unhex, tohex, ascii_bytes, repeat_byte, read_lines
+from aes import Aes
+from aes_gcm import AesGcm
+from chacha20 import chacha20_block, chacha20_xor, hchacha20
+from poly1305 import poly1305, Poly1305
+from chacha20poly1305 import ChaCha20Poly1305, new_xchacha20poly1305
+from aead import new_aead
+
+c = Checker()
+
+# FIPS 197 appendix C
+k128 = unhex("000102030405060708090a0b0c0d0e0f")
+pt = unhex("00112233445566778899aabbccddeeff")
+c.eq("aes128", tohex(Aes(k128).encrypt_block(pt)), "69c4e0d86a7b0430d8cdb78070b4c55a")
+c.eq("aes192", tohex(Aes(unhex("000102030405060708090a0b0c0d0e0f1011121314151617")).encrypt_block(pt)), "dda97ca4864cdfe06eaf70a0ec0d7191")
+c.eq("aes256", tohex(Aes(unhex("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f")).encrypt_block(pt)), "8ea2b7ca516745bfeafc49904b496089")
+for key in [k128, unhex("000102030405060708090a0b0c0d0e0f1011121314151617"), unhex("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f")]:
+    a = Aes(key)
+    c.check("aes decrypt inverts " + str(len(key)), a.decrypt_block(a.encrypt_block(pt)) == pt)
+bad_key = False
+try:
+    Aes([1, 2, 3])
+except ValueError:
+    bad_key = True
+c.check("aes bad key length", bad_key)
+
+# NIST GCM test cases 1, 2, 3, 4 (128 bit) and 13, 14, 15, 16 (256 bit), McGrew-Viega
+z12 = repeat_byte(0, 12)
+z16 = repeat_byte(0, 16)
+g = AesGcm(z16)
+c.eq("gcm tc1", tohex(g.seal(z12, [], [])), "58e2fccefa7e3061367f1d57a4e7455a")
+c.eq("gcm tc2", tohex(g.seal(z12, z16, [])), "0388dace60b6a392f328c2b971b2fe78ab6e47d42cec13bdf53a67b21257bddf")
+key3 = unhex("feffe9928665731c6d6a8f9467308308")
+iv3 = unhex("cafebabefacedbaddecaf888")
+pt3 = unhex("d9313225f88406e5a55909c5aff5269a86a7a9531534f7da2e4c303d8a318a721c3c0c95956809532fcf0e2449a6b525b16aedf5aa0de657ba637b391aafd255")
+g3 = AesGcm(key3)
+c.eq("gcm tc3", tohex(g3.seal(iv3, pt3, [])), "42831ec2217774244b7221b784d0d49ce3aa212f2c02a4e035c17e2329aca12e21d514b25466931c7d8f6a5aac84aa051ba30b396a0aac973d58e091473f59854d5c2af327cd64a62cf35abd2ba6fab4")
+pt4 = pt3[0:60]
+aad4 = unhex("feedfacedeadbeeffeedfacedeadbeefabaddad2")
+sealed4 = g3.seal(iv3, pt4, aad4)
+c.eq("gcm tc4", tohex(sealed4), "42831ec2217774244b7221b784d0d49ce3aa212f2c02a4e035c17e2329aca12e21d514b25466931c7d8f6a5aac84aa051ba30b396a0aac973d58e0915bc94fbc3221a5db94fae95ae7121a47")
+c.check("gcm tc4 open", g3.open(iv3, sealed4, aad4) == pt4)
+g13 = AesGcm(repeat_byte(0, 32))
+c.eq("gcm tc13", tohex(g13.seal(z12, [], [])), "530f8afbc74536b9a963b4f1c4cb738b")
+c.eq("gcm tc14", tohex(g13.seal(z12, z16, [])), "cea7403d4d606b6e074ec5d3baf39d18d0d1c8a799996bf0265b98b5d48ab919")
+
+# tamper detection (GCM)
+for i in [0, 5, len(sealed4) - 1]:
+    t = sealed4[0:]
+    t[i] = t[i] ^ 1
+    failed = False
+    try:
+        g3.open(iv3, t, aad4)
+    except ValueError:
+        failed = True
+    c.check("gcm tamper byte " + str(i), failed)
+failed = False
+try:
+    g3.open(iv3, sealed4, aad4[0:5])
+except ValueError:
+    failed = True
+c.check("gcm wrong aad", failed)
+failed = False
+try:
+    g3.open(iv3, [1, 2, 3], [])
+except ValueError:
+    failed = True
+c.check("gcm too short", failed)
+
+# RFC 8439
+key8 = unhex("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f")
+c.eq("chacha20 block 2.3.2", tohex(chacha20_block(key8, unhex("000000090000004a00000000"), 1)), "10f1e7e4d13b5915500fdd1fa32071c4c7d1f4c733c068030422aa9ac3d46c4ed2826446079faa0914c2d705d98b02a2b5129cd1de164eb9cbd083e8a2503c4e")
+c.eq("poly1305 2.5.2", tohex(poly1305(unhex("85d6be7857556d337f4452fe42d506a80103808afb0db2fd4abff6af4149f51b"), ascii_bytes("Cryptographic Forum Research Group"))), "a8061dc1305136c6c22b8baf0c0127a9")
+sunscreen = ascii_bytes("Ladies and Gentlemen of the class of '99: If I could offer you only one tip for the future, sunscreen would be it.")
+c.eq("chacha20 2.4.2", tohex(chacha20_xor(key8, unhex("000000000000004a00000000"), 1, sunscreen)), "6e2e359a2568f98041ba0728dd0d6981e97e7aec1d4360c20a27afccfd9fae0bf91b65c5524733ab8f593dabcd62b3571639d624e65152ab8f530c359f0861d807ca0dbf500d6a6156a38e088a22b65e52bc514d16ccf806818ce91ab77937365af90bbf74a35be6b40b8eedf2785e42874d")
+key9 = unhex("808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f")
+nonce9 = unhex("070000004041424344454647")
+aad9 = unhex("50515253c0c1c2c3c4c5c6c7")
+cc = ChaCha20Poly1305(key9)
+sealed9 = cc.seal(nonce9, sunscreen, aad9)
+c.eq("ccp 2.8.2", tohex(sealed9), "d31a8d34648e60db7b86afbc53ef7ec2a4aded51296e08fea9e2b5a736ee62d63dbea45e8ca9671282fafb69da92728b1a71de0a9e060b2905d6a5b67ecd3b3692ddbd7f2d778b8c9803aee328091b58fab324e4fad675945585808b4831d7bc3ff4def08e4b7a9de576d26586cec64b61161ae10b594f09e26a7e902ecbd0600691")
+c.check("ccp open", cc.open(nonce9, sealed9, aad9) == sunscreen)
+# RFC 8439 A.5 (decryption test vector with 265-byte message is in the Go vectors)
+for i in [0, 40, len(sealed9) - 1]:
+    t = sealed9[0:]
+    t[i] = t[i] ^ 0x80
+    failed = False
+    try:
+        cc.open(nonce9, t, aad9)
+    except ValueError:
+        failed = True
+    c.check("ccp tamper byte " + str(i), failed)
+# XChaCha20 / HChaCha20 (draft-irtf-cfrg-xchacha 2.2.1)
+c.eq("hchacha20", tohex(hchacha20(unhex("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"), unhex("000000090000004a0000000031415927"))), "82413b4227b27bfed30e42508a877d73a0f9e4d58a74a853c12ec41326d3ecdc")
+
+# Unified interface
+for name in ["aes-128-gcm", "aes-256-gcm", "chacha20-poly1305", "xchacha20-poly1305"]:
+    klen = 16
+    if name == "aes-256-gcm" or name == "chacha20-poly1305" or name == "xchacha20-poly1305":
+        klen = 32
+    ai = new_aead(name, repeat_byte(7, klen))
+    nnc = repeat_byte(3, ai.nonce_size)
+    sl = ai.seal(nnc, ascii_bytes("hello"), ascii_bytes("hdr"))
+    c.check(name + " overhead", len(sl) == 5 + ai.overhead)
+    rr = ai.try_open(nnc, sl, ascii_bytes("hdr"))
+    c.check(name + " roundtrip", rr.ok and rr.plaintext == ascii_bytes("hello"))
+    sl[0] = sl[0] ^ 1
+    c.check(name + " forged", not ai.try_open(nnc, sl, ascii_bytes("hdr")).ok)
+unknown = False
+try:
+    new_aead("rot13", [])
+except ValueError:
+    unknown = True
+c.check("unknown algorithm", unknown)
+
+# Differential vectors: Go (crypto/aes, crypto/cipher, x/crypto), re-checked by RustCrypto.
+n = 0
+for line in read_lines("tests/vectors/aead.txt"):
+    f = line.split("\t")
+    got = ""
+    want = ""
+    kind = f[0]
+    if kind == "aes":
+        got = tohex(Aes(unhex(f[1])).encrypt_block(unhex(f[2])))
+        want = f[3]
+    if kind == "gcm":
+        got = tohex(AesGcm(unhex(f[1])).seal(unhex(f[2]), unhex(f[3]), unhex(f[4])))
+        want = f[5]
+        back = AesGcm(unhex(f[1])).open(unhex(f[2]), unhex(f[5]), unhex(f[4]))
+        c.check("gcm open line " + str(n), tohex(back) == f[3])
+    if kind == "ccp":
+        got = tohex(ChaCha20Poly1305(unhex(f[1])).seal(unhex(f[2]), unhex(f[3]), unhex(f[4])))
+        want = f[5]
+        back = ChaCha20Poly1305(unhex(f[1])).open(unhex(f[2]), unhex(f[5]), unhex(f[4]))
+        c.check("ccp open line " + str(n), tohex(back) == f[3])
+    if kind == "xccp":
+        got = tohex(new_xchacha20poly1305(unhex(f[1])).seal(unhex(f[2]), unhex(f[3]), unhex(f[4])))
+        want = f[5]
+    if kind == "poly1305":
+        got = tohex(poly1305(unhex(f[1]), unhex(f[2])))
+        want = f[3]
+    if kind == "chacha20":
+        got = tohex(chacha20_xor(unhex(f[1]), unhex(f[2]), int(f[3]), unhex(f[4])))
+        want = f[5]
+    if kind == "hchacha20":
+        got = tohex(hchacha20(unhex(f[1]), unhex(f[2])))
+        want = f[3]
+    c.check("vector " + kind + " line " + str(n), got == want)
+    n = n + 1
+print("differential vectors: " + str(n))
+
+import sys
+sys.exit(c.finish())

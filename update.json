@@ -1,10 +1,19 @@
 {
-  "name": "tigr-aead",
-  "description": "Authenticated encryption: AES, AES-GCM, ChaCha20, Poly1305 and ChaCha20-Poly1305.",
-  "latest": "",
-  "versions": {},
-  "imports": [
-    "aead"
-  ],
-  "verified_targets": []
+    "name":  "tigr-aead",
+    "description":  "AES, AES-GCM, ChaCha20, Poly1305, ChaCha20-Poly1305 and XChaCha20-Poly1305 authenticated encryption for Tigr.",
+    "latest":  "",
+    "versions":  {
+
+                 },
+    "imports":  [
+                    "aead",
+                    "aes",
+                    "aes_gcm",
+                    "chacha20",
+                    "poly1305",
+                    "chacha20poly1305"
+                ],
+    "verified_targets":  [
+
+                         ]
 }

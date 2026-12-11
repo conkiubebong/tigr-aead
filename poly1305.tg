@@ -1,0 +1,187 @@
+﻿# Poly1305 one-time authenticator (RFC 8439 section 2.5), 5 x 26-bit limbs.
+#
+#   from poly1305 import poly1305
+#   tag = poly1305(key32, message)      # a key must never be used twice
+#
+# No branch or table index depends on the key or the message.
+
+def _le32(b: list[int], off: int) -> int:
+    return b[off] | (b[off + 1] << 8) | (b[off + 2] << 16) | (b[off + 3] << 24)
+
+class Poly1305:
+    r0: int
+    r1: int
+    r2: int
+    r3: int
+    r4: int
+    h0: int
+    h1: int
+    h2: int
+    h3: int
+    h4: int
+    pad: list[int]
+    buf: list[int]
+    buf_len: int
+
+    def __init__(self, key: list[int]) -> None:
+        if len(key) != 32:
+            raise ValueError("poly1305: key must be 32 bytes")
+        self.r0 = _le32(key, 0) & 0x3ffffff
+        self.r1 = (_le32(key, 3) >> 2) & 0x3ffff03
+        self.r2 = (_le32(key, 6) >> 4) & 0x3ffc0ff
+        self.r3 = (_le32(key, 9) >> 6) & 0x3f03fff
+        self.r4 = (_le32(key, 12) >> 8) & 0x00fffff
+        self.h0 = 0
+        self.h1 = 0
+        self.h2 = 0
+        self.h3 = 0
+        self.h4 = 0
+        self.pad = [_le32(key, 16), _le32(key, 20), _le32(key, 24), _le32(key, 28)]
+        self.buf = []
+        self.buf_len = 0
+        i = 0
+        while i < 16:
+            self.buf.append(0)
+            i = i + 1
+
+    # Process the 16-byte block data[off:off+16]; hibit is 1 << 24 for a full
+    # block and 0 for the padded last one.
+    def _block(self, data: list[int], off: int, hibit: int) -> None:
+        h0 = self.h0 + (_le32(data, off) & 0x3ffffff)
+        h1 = self.h1 + ((_le32(data, off + 3) >> 2) & 0x3ffffff)
+        h2 = self.h2 + ((_le32(data, off + 6) >> 4) & 0x3ffffff)
+        h3 = self.h3 + ((_le32(data, off + 9) >> 6) & 0x3ffffff)
+        h4 = self.h4 + ((_le32(data, off + 12) >> 8) | hibit)
+        r0 = self.r0
+        r1 = self.r1
+        r2 = self.r2
+        r3 = self.r3
+        r4 = self.r4
+        s1 = r1 * 5
+        s2 = r2 * 5
+        s3 = r3 * 5
+        s4 = r4 * 5
+        d0 = h0 * r0 + h1 * s4 + h2 * s3 + h3 * s2 + h4 * s1
+        d1 = h0 * r1 + h1 * r0 + h2 * s4 + h3 * s3 + h4 * s2
+        d2 = h0 * r2 + h1 * r1 + h2 * r0 + h3 * s4 + h4 * s3
+        d3 = h0 * r3 + h1 * r2 + h2 * r1 + h3 * r0 + h4 * s4
+        d4 = h0 * r4 + h1 * r3 + h2 * r2 + h3 * r1 + h4 * r0
+        c = d0 >> 26
+        h0 = d0 & 0x3ffffff
+        d1 = d1 + c
+        c = d1 >> 26
+        h1 = d1 & 0x3ffffff
+        d2 = d2 + c
+        c = d2 >> 26
+        h2 = d2 & 0x3ffffff
+        d3 = d3 + c
+        c = d3 >> 26
+        h3 = d3 & 0x3ffffff
+        d4 = d4 + c
+        c = d4 >> 26
+        h4 = d4 & 0x3ffffff
+        h0 = h0 + c * 5
+        c = h0 >> 26
+        h0 = h0 & 0x3ffffff
+        h1 = h1 + c
+        self.h0 = h0
+        self.h1 = h1
+        self.h2 = h2
+        self.h3 = h3
+        self.h4 = h4
+
+    def update(self, data: list[int]) -> None:
+        n = len(data)
+        pos = 0
+        if self.buf_len > 0:
+            while pos < n and self.buf_len < 16:
+                self.buf[self.buf_len] = data[pos]
+                self.buf_len = self.buf_len + 1
+                pos = pos + 1
+            if self.buf_len == 16:
+                self._block(self.buf, 0, 1 << 24)
+                self.buf_len = 0
+        while n - pos >= 16:
+            self._block(data, pos, 1 << 24)
+            pos = pos + 16
+        while pos < n:
+            self.buf[self.buf_len] = data[pos]
+            self.buf_len = self.buf_len + 1
+            pos = pos + 1
+
+    # The 16-byte tag. Consumes the state: do not update afterwards.
+    def finalize(self) -> list[int]:
+        if self.buf_len > 0:
+            self.buf[self.buf_len] = 1
+            i = self.buf_len + 1
+            while i < 16:
+                self.buf[i] = 0
+                i = i + 1
+            self._block(self.buf, 0, 0)
+            self.buf_len = 0
+        h0 = self.h0
+        h1 = self.h1
+        h2 = self.h2
+        h3 = self.h3
+        h4 = self.h4
+        c = h1 >> 26
+        h1 = h1 & 0x3ffffff
+        h2 = h2 + c
+        c = h2 >> 26
+        h2 = h2 & 0x3ffffff
+        h3 = h3 + c
+        c = h3 >> 26
+        h3 = h3 & 0x3ffffff
+        h4 = h4 + c
+        c = h4 >> 26
+        h4 = h4 & 0x3ffffff
+        h0 = h0 + c * 5
+        c = h0 >> 26
+        h0 = h0 & 0x3ffffff
+        h1 = h1 + c
+        g0 = h0 + 5
+        c = g0 >> 26
+        g0 = g0 & 0x3ffffff
+        g1 = h1 + c
+        c = g1 >> 26
+        g1 = g1 & 0x3ffffff
+        g2 = h2 + c
+        c = g2 >> 26
+        g2 = g2 & 0x3ffffff
+        g3 = h3 + c
+        c = g3 >> 26
+        g3 = g3 & 0x3ffffff
+        g4 = h4 + c - (1 << 26)
+        # g4 < 0 means h < 2^130 - 5: keep h. Otherwise take g (= h - p).
+        keep = (g4 >> 63) & 1
+        mask_g = keep - 1
+        mask_h = mask_g ^ -1
+        h0 = (h0 & mask_h) | (g0 & mask_g)
+        h1 = (h1 & mask_h) | (g1 & mask_g)
+        h2 = (h2 & mask_h) | (g2 & mask_g)
+        h3 = (h3 & mask_h) | (g3 & mask_g)
+        h4 = (h4 & mask_h) | ((g4 & 0x3ffffff) & mask_g)
+        w0 = (h0 | (h1 << 26)) & 0xffffffff
+        w1 = ((h1 >> 6) | (h2 << 20)) & 0xffffffff
+        w2 = ((h2 >> 12) | (h3 << 14)) & 0xffffffff
+        w3 = ((h3 >> 18) | (h4 << 8)) & 0xffffffff
+        f = w0 + self.pad[0]
+        w0 = f & 0xffffffff
+        f = w1 + self.pad[1] + (f >> 32)
+        w1 = f & 0xffffffff
+        f = w2 + self.pad[2] + (f >> 32)
+        w2 = f & 0xffffffff
+        f = w3 + self.pad[3] + (f >> 32)
+        w3 = f & 0xffffffff
+        out: list[int] = []
+        for w in [w0, w1, w2, w3]:
+            out.append(w & 255)
+            out.append((w >> 8) & 255)
+            out.append((w >> 16) & 255)
+            out.append((w >> 24) & 255)
+        return out
+
+def poly1305(key: list[int], message: list[int]) -> list[int]:
+    p = Poly1305(key)
+    p.update(message)
+    return p.finalize()

@@ -1,0 +1,99 @@
+﻿# ChaCha20-Poly1305 (RFC 8439) and XChaCha20-Poly1305 (24-byte nonce,
+# draft-irtf-cfrg-xchacha), the AEAD constructions.
+#
+#   from chacha20poly1305 import ChaCha20Poly1305
+#   a = ChaCha20Poly1305(key)                 # 32-byte key
+#   sealed = a.seal(nonce12, plaintext, aad)  # ciphertext followed by the 16-byte tag
+#   plain = a.open(nonce12, sealed, aad)      # ValueError when the tag does not match
+#
+# Never reuse a (key, nonce) pair. Constant time in the key, nonce and data:
+# see the README.
+
+from chacha20 import chacha20_xor, chacha20_block, hchacha20
+from poly1305 import Poly1305
+from subtle import ct_eq_bytes
+
+def _zeros(n: int) -> list[int]:
+    out: list[int] = []
+    i = 0
+    while i < n:
+        out.append(0)
+        i = i + 1
+    return out
+
+def _mac_data(p: Poly1305, aad: list[int], ct: list[int]) -> list[int]:
+    p.update(aad)
+    if len(aad) % 16 != 0:
+        p.update(_zeros(16 - len(aad) % 16))
+    p.update(ct)
+    if len(ct) % 16 != 0:
+        p.update(_zeros(16 - len(ct) % 16))
+    lens: list[int] = []
+    s = 0
+    while s < 64:
+        lens.append((len(aad) >> s) & 255)
+        s = s + 8
+    s = 0
+    while s < 64:
+        lens.append((len(ct) >> s) & 255)
+        s = s + 8
+    p.update(lens)
+    return p.finalize()
+
+class ChaCha20Poly1305:
+    key: list[int]
+    extended: bool
+    nonce_size: int
+    tag_size: int
+
+    def __init__(self, key: list[int]) -> None:
+        if len(key) != 32:
+            raise ValueError("chacha20poly1305: key must be 32 bytes")
+        self.key = []
+        for b in key:
+            self.key.append(b)
+        self.extended = False
+        self.nonce_size = 12
+        self.tag_size = 16
+
+    def _keys(self, nonce: list[int]) -> list[list[int]]:
+        # [cipher key, 12-byte cipher nonce]
+        if self.extended:
+            if len(nonce) != 24:
+                raise ValueError("xchacha20poly1305: nonce must be 24 bytes")
+            sub = hchacha20(self.key, nonce[0:16])
+            n12: list[int] = [0, 0, 0, 0]
+            for b in nonce[16:24]:
+                n12.append(b)
+            return [sub, n12]
+        if len(nonce) != 12:
+            raise ValueError("chacha20poly1305: nonce must be 12 bytes")
+        return [self.key, nonce]
+
+    def seal(self, nonce: list[int], plaintext: list[int], aad: list[int]) -> list[int]:
+        kn = self._keys(nonce)
+        otk = chacha20_block(kn[0], kn[1], 0)[0:32]
+        ct = chacha20_xor(kn[0], kn[1], 1, plaintext)
+        tag = _mac_data(Poly1305(otk), aad, ct)
+        for b in tag:
+            ct.append(b)
+        return ct
+
+    def open(self, nonce: list[int], sealed: list[int], aad: list[int]) -> list[int]:
+        if len(sealed) < 16:
+            raise ValueError("chacha20poly1305: message too short")
+        kn = self._keys(nonce)
+        n = len(sealed) - 16
+        ct = sealed[0:n]
+        tag = sealed[n:]
+        otk = chacha20_block(kn[0], kn[1], 0)[0:32]
+        want = _mac_data(Poly1305(otk), aad, ct)
+        if not ct_eq_bytes(want, tag):
+            raise ValueError("chacha20poly1305: authentication failed")
+        return chacha20_xor(kn[0], kn[1], 1, ct)
+
+def new_xchacha20poly1305(key: list[int]) -> ChaCha20Poly1305:
+    a = ChaCha20Poly1305(key)
+    a.extended = True
+    a.nonce_size = 24
+    return a

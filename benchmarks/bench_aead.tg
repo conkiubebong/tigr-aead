@@ -1,0 +1,44 @@
+﻿# Throughput of the AEAD ciphers.
+#   daomai build benchmarks/bench_aead.tg --path . --path ../tigr-sha256 --release -o bench.exe
+import time
+from aead import new_aead
+
+def bench(name: str, klen: int, mb: int) -> None:
+    n = 1024 * 1024
+    data: list[int] = []
+    i = 0
+    while i < n:
+        data.append((i * 7 + 3) & 255)
+        i = i + 1
+    key: list[int] = []
+    i = 0
+    while i < klen:
+        key.append(i)
+        i = i + 1
+    a = new_aead(name, key)
+    nonce: list[int] = []
+    i = 0
+    while i < a.nonce_size:
+        nonce.append(1)
+        i = i + 1
+    t0: float = time.monotonic()
+    k = 0
+    while k < mb:
+        s = a.seal(nonce, data, [1, 2, 3])
+        k = k + 1
+    t1: float = time.monotonic()
+    print(name + " seal: " + str(mb / (t1 - t0)) + " MB/s")
+    t2: float = time.monotonic()
+    k = 0
+    while k < mb:
+        p = a.open(nonce, s, [1, 2, 3])
+        k = k + 1
+    t3: float = time.monotonic()
+    print(name + " open: " + str(mb / (t3 - t2)) + " MB/s")
+
+def main() -> None:
+    bench("chacha20-poly1305", 32, 4)
+    bench("aes-128-gcm", 16, 1)
+    bench("aes-256-gcm", 32, 1)
+
+main()

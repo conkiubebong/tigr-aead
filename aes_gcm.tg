@@ -1,0 +1,200 @@
+# AES-GCM (NIST SP 800-38D).
+#
+#   from aes_gcm import AesGcm
+#   g = AesGcm(key)                           # 16, 24 or 32 byte key
+#   sealed = g.seal(nonce, plaintext, aad)    # ciphertext followed by the 16-byte tag
+#   plain = g.open(nonce, sealed, aad)        # raises ValueError if the tag is wrong
+#
+# GHASH is computed bit by bit with masks: no table indexed by secret data
+# and no branch on it. That costs speed (see the README) but keeps the
+# authentication half of GCM free of cache-timing leaks. The AES half has a
+# secret-indexed S-box lookup, see aes.tg.
+
+from aes import Aes
+from subtle import ct_eq_bytes
+
+M64: u64 = u64(0xFFFFFFFFFFFFFFFF)
+
+def _be64(data: list[int], off: int) -> u64:
+    return (u64(data[off]).wrapping_shl(56)) | (u64(data[off + 1]).wrapping_shl(48)) | (u64(data[off + 2]).wrapping_shl(40)) | (u64(data[off + 3]).wrapping_shl(32)) | (u64(data[off + 4]).wrapping_shl(24)) | (u64(data[off + 5]).wrapping_shl(16)) | (u64(data[off + 6]).wrapping_shl(8)) | u64(data[off + 7])
+
+class Ghash:
+    hh: u64
+    hl: u64
+    yh: u64
+    yl: u64
+
+    def __init__(self, h: list[int]) -> None:
+        self.hh = _be64(h, 0)
+        self.hl = _be64(h, 8)
+        self.yh = u64(0)
+        self.yl = u64(0)
+
+    # Y = (Y xor block) * H in GF(2^128), block = data[off:off+16] (zero padded
+    # past `end`).
+    def absorb(self, data: list[int], off: int, end: int) -> None:
+        blk: list[int] = []
+        i = 0
+        while i < 16:
+            if off + i < end:
+                blk.append(data[off + i])
+            else:
+                blk.append(0)
+            i = i + 1
+        xh = self.yh ^ _be64(blk, 0)
+        xl = self.yl ^ _be64(blk, 8)
+        zh = u64(0)
+        zl = u64(0)
+        vh = self.hh
+        vl = self.hl
+        r = u64(0xe100000000000000)
+        i = 0
+        while i < 128:
+            if i < 64:
+                bit = (xh.wrapping_shr(63 - i)) & u64(1)
+            else:
+                bit = (xl.wrapping_shr(127 - i)) & u64(1)
+            m = (bit ^ u64(1)).wrapping_add(M64)
+            zh = zh ^ (vh & m)
+            zl = zl ^ (vl & m)
+            lsb = vl & u64(1)
+            vl = (vl.wrapping_shr(1)) | (vh.wrapping_shl(63))
+            vh = (vh.wrapping_shr(1)) ^ (r & ((lsb ^ u64(1)).wrapping_add(M64)))
+            i = i + 1
+        self.yh = zh
+        self.yl = zl
+
+    def absorb_all(self, data: list[int]) -> None:
+        n = len(data)
+        off = 0
+        while off < n:
+            self.absorb(data, off, n)
+            off = off + 16
+
+    def block(self) -> list[int]:
+        out: list[int] = []
+        s = 56
+        while s >= 0:
+            out.append(int(self.yh.wrapping_shr(s) & u64(255)))
+            s = s - 8
+        s = 56
+        while s >= 0:
+            out.append(int(self.yl.wrapping_shr(s) & u64(255)))
+            s = s - 8
+        return out
+
+def _inc32(ctr: list[int]) -> None:
+    i = 15
+    while i >= 12:
+        ctr[i] = (ctr[i] + 1) & 255
+        if ctr[i] != 0:
+            return
+        i = i - 1
+
+def _len_block(aad_len: int, ct_len: int) -> list[int]:
+    out: list[int] = []
+    a = aad_len * 8
+    c = ct_len * 8
+    s = 56
+    while s >= 0:
+        out.append((a >> s) & 255)
+        s = s - 8
+    s = 56
+    while s >= 0:
+        out.append((c >> s) & 255)
+        s = s - 8
+    return out
+
+class AesGcm:
+    aes: Aes
+    h: list[int]
+    nonce_size: int
+    tag_size: int
+
+    def __init__(self, key: list[int]) -> None:
+        self.aes = Aes(key)
+        zero: list[int] = []
+        i = 0
+        while i < 16:
+            zero.append(0)
+            i = i + 1
+        self.h = self.aes.encrypt_block(zero)
+        self.nonce_size = 12
+        self.tag_size = 16
+
+    def _j0(self, nonce: list[int]) -> list[int]:
+        if len(nonce) == 12:
+            j: list[int] = []
+            for b in nonce:
+                j.append(b)
+            j.append(0)
+            j.append(0)
+            j.append(0)
+            j.append(1)
+            return j
+        g = Ghash(self.h)
+        g.absorb_all(nonce)
+        g.absorb(_len_block(0, len(nonce)), 0, 16)
+        return g.block()
+
+    def _ctr_xor(self, j0: list[int], data: list[int]) -> list[int]:
+        ctr: list[int] = []
+        for b in j0:
+            ctr.append(b)
+        out: list[int] = []
+        n = len(data)
+        off = 0
+        while off < n:
+            _inc32(ctr)
+            ks = self.aes.encrypt_block(ctr)
+            k = 0
+            while k < 16 and off + k < n:
+                out.append(data[off + k] ^ ks[k])
+                k = k + 1
+            off = off + 16
+        return out
+
+    def _tag(self, j0: list[int], aad: list[int], ct: list[int]) -> list[int]:
+        g = Ghash(self.h)
+        g.absorb_all(aad)
+        g.absorb_all(ct)
+        g.absorb(_len_block(len(aad), len(ct)), 0, 16)
+        s = g.block()
+        e = self.aes.encrypt_block(j0)
+        out: list[int] = []
+        i = 0
+        while i < 16:
+            out.append(s[i] ^ e[i])
+            i = i + 1
+        return out
+
+    def seal(self, nonce: list[int], plaintext: list[int], aad: list[int]) -> list[int]:
+        if len(nonce) == 0:
+            raise ValueError("aes-gcm: empty nonce")
+        j0 = self._j0(nonce)
+        ct = self._ctr_xor(j0, plaintext)
+        tag = self._tag(j0, aad, ct)
+        for b in tag:
+            ct.append(b)
+        return ct
+
+    def open(self, nonce: list[int], sealed: list[int], aad: list[int]) -> list[int]:
+        if len(sealed) < 16:
+            raise ValueError("aes-gcm: message too short")
+        if len(nonce) == 0:
+            raise ValueError("aes-gcm: empty nonce")
+        n = len(sealed) - 16
+        ct: list[int] = []
+        i = 0
+        while i < n:
+            ct.append(sealed[i])
+            i = i + 1
+        tag: list[int] = []
+        while i < len(sealed):
+            tag.append(sealed[i])
+            i = i + 1
+        j0 = self._j0(nonce)
+        want = self._tag(j0, aad, ct)
+        if not ct_eq_bytes(want, tag):
+            raise ValueError("aes-gcm: authentication failed")
+        return self._ctr_xor(j0, ct)

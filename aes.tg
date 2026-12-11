@@ -1,0 +1,265 @@
+# AES (FIPS 197): the block cipher with 128, 192 and 256 bit keys.
+#
+#   from aes import Aes
+#   c = Aes(key)                    # key: list of 16, 24 or 32 bytes
+#   ct = c.encrypt_block(block)     # block: list of 16 bytes
+#
+# The S-box is derived from its definition (inversion in GF(2^8) plus the
+# affine map) when the module loads, not typed in. MixColumns uses
+# arithmetic xtime with no branches. The S-box lookup itself is indexed by
+# secret data: that is the one cache-timing weakness of table-based AES, see
+# the README ("Constant time"). Prefer ChaCha20-Poly1305 when an attacker can
+# observe the timing of your process.
+
+def _gmul(a: int, b: int) -> int:
+    p = 0
+    i = 0
+    while i < 8:
+        p = p ^ (a * (b & 1))
+        hi = (a >> 7) & 1
+        a = ((a << 1) ^ (hi * 0x1b)) & 0xFF
+        b = b >> 1
+        i = i + 1
+    return p
+
+def _make_sbox() -> list[int]:
+    # inverse by exhaustive search over the 255 nonzero elements, then affine map
+    inv: list[int] = []
+    x = 0
+    while x < 256:
+        inv.append(0)
+        x = x + 1
+    x = 1
+    while x < 256:
+        y = 1
+        while y < 256:
+            if _gmul(x, y) == 1:
+                inv[x] = y
+            y = y + 1
+        x = x + 1
+    sb: list[int] = []
+    x = 0
+    while x < 256:
+        b = inv[x]
+        r = b ^ ((b << 1) | (b >> 7)) ^ ((b << 2) | (b >> 6)) ^ ((b << 3) | (b >> 5)) ^ ((b << 4) | (b >> 4)) ^ 0x63
+        sb.append(r & 0xFF)
+        x = x + 1
+    return sb
+
+def _make_inv_sbox(sb: list[int]) -> list[int]:
+    out: list[int] = []
+    x = 0
+    while x < 256:
+        out.append(0)
+        x = x + 1
+    x = 0
+    while x < 256:
+        out[sb[x]] = x
+        x = x + 1
+    return out
+
+SBOX: list[int] = _make_sbox()
+INV_SBOX: list[int] = _make_inv_sbox(SBOX)
+# State index read by position i after ShiftRows (column-major layout).
+SHIFT: list[int] = [0, 5, 10, 15, 4, 9, 14, 3, 8, 13, 2, 7, 12, 1, 6, 11]
+INV_SHIFT: list[int] = [0, 13, 10, 7, 4, 1, 14, 11, 8, 5, 2, 15, 12, 9, 6, 3]
+
+def _xt(a: int) -> int:
+    return ((a << 1) ^ (((a >> 7) & 1) * 0x1b)) & 0xFF
+
+class Aes:
+    rounds: int
+    rk: list[int]
+
+    def __init__(self, key: list[int]) -> None:
+        nk = len(key) // 4
+        if len(key) != 16 and len(key) != 24 and len(key) != 32:
+            raise ValueError("aes: key must be 16, 24 or 32 bytes")
+        self.rounds = nk + 6
+        total = 16 * (self.rounds + 1)
+        rk: list[int] = []
+        for b in key:
+            rk.append(b)
+        rcon = 1
+        i = nk
+        while i < 4 * (self.rounds + 1):
+            t0 = rk[4 * (i - 1)]
+            t1 = rk[4 * (i - 1) + 1]
+            t2 = rk[4 * (i - 1) + 2]
+            t3 = rk[4 * (i - 1) + 3]
+            if i % nk == 0:
+                u = t0
+                t0 = SBOX[t1] ^ rcon
+                t1 = SBOX[t2]
+                t2 = SBOX[t3]
+                t3 = SBOX[u]
+                rcon = _xt(rcon)
+            elif nk > 6 and i % nk == 4:
+                t0 = SBOX[t0]
+                t1 = SBOX[t1]
+                t2 = SBOX[t2]
+                t3 = SBOX[t3]
+            rk.append(rk[4 * (i - nk)] ^ t0)
+            rk.append(rk[4 * (i - nk) + 1] ^ t1)
+            rk.append(rk[4 * (i - nk) + 2] ^ t2)
+            rk.append(rk[4 * (i - nk) + 3] ^ t3)
+            i = i + 1
+        self.rk = rk
+
+    def encrypt_block(self, data: list[int]) -> list[int]:
+        return self.encrypt_at(data, 0)
+
+    # Encrypt data[off:off+16]. The state lives in 16 local variables.
+    def encrypt_at(self, data: list[int], off: int) -> list[int]:
+        rk = self.rk
+        s0 = data[off + 0] ^ rk[0]
+        s1 = data[off + 1] ^ rk[1]
+        s2 = data[off + 2] ^ rk[2]
+        s3 = data[off + 3] ^ rk[3]
+        s4 = data[off + 4] ^ rk[4]
+        s5 = data[off + 5] ^ rk[5]
+        s6 = data[off + 6] ^ rk[6]
+        s7 = data[off + 7] ^ rk[7]
+        s8 = data[off + 8] ^ rk[8]
+        s9 = data[off + 9] ^ rk[9]
+        s10 = data[off + 10] ^ rk[10]
+        s11 = data[off + 11] ^ rk[11]
+        s12 = data[off + 12] ^ rk[12]
+        s13 = data[off + 13] ^ rk[13]
+        s14 = data[off + 14] ^ rk[14]
+        s15 = data[off + 15] ^ rk[15]
+        r = 1
+        while r < self.rounds:
+            base = 16 * r
+            t0 = SBOX[s0]
+            t1 = SBOX[s5]
+            t2 = SBOX[s10]
+            t3 = SBOX[s15]
+            t4 = SBOX[s4]
+            t5 = SBOX[s9]
+            t6 = SBOX[s14]
+            t7 = SBOX[s3]
+            t8 = SBOX[s8]
+            t9 = SBOX[s13]
+            t10 = SBOX[s2]
+            t11 = SBOX[s7]
+            t12 = SBOX[s12]
+            t13 = SBOX[s1]
+            t14 = SBOX[s6]
+            t15 = SBOX[s11]
+            x0 = ((t0 << 1) ^ (((t0 >> 7) & 1) * 0x1b)) & 0xFF
+            x1 = ((t1 << 1) ^ (((t1 >> 7) & 1) * 0x1b)) & 0xFF
+            x2 = ((t2 << 1) ^ (((t2 >> 7) & 1) * 0x1b)) & 0xFF
+            x3 = ((t3 << 1) ^ (((t3 >> 7) & 1) * 0x1b)) & 0xFF
+            s0 = x0 ^ x1 ^ t1 ^ t2 ^ t3 ^ rk[base + 0]
+            s1 = t0 ^ x1 ^ x2 ^ t2 ^ t3 ^ rk[base + 1]
+            s2 = t0 ^ t1 ^ x2 ^ x3 ^ t3 ^ rk[base + 2]
+            s3 = x0 ^ t0 ^ t1 ^ t2 ^ x3 ^ rk[base + 3]
+            x0 = ((t4 << 1) ^ (((t4 >> 7) & 1) * 0x1b)) & 0xFF
+            x1 = ((t5 << 1) ^ (((t5 >> 7) & 1) * 0x1b)) & 0xFF
+            x2 = ((t6 << 1) ^ (((t6 >> 7) & 1) * 0x1b)) & 0xFF
+            x3 = ((t7 << 1) ^ (((t7 >> 7) & 1) * 0x1b)) & 0xFF
+            s4 = x0 ^ x1 ^ t5 ^ t6 ^ t7 ^ rk[base + 4]
+            s5 = t4 ^ x1 ^ x2 ^ t6 ^ t7 ^ rk[base + 5]
+            s6 = t4 ^ t5 ^ x2 ^ x3 ^ t7 ^ rk[base + 6]
+            s7 = x0 ^ t4 ^ t5 ^ t6 ^ x3 ^ rk[base + 7]
+            x0 = ((t8 << 1) ^ (((t8 >> 7) & 1) * 0x1b)) & 0xFF
+            x1 = ((t9 << 1) ^ (((t9 >> 7) & 1) * 0x1b)) & 0xFF
+            x2 = ((t10 << 1) ^ (((t10 >> 7) & 1) * 0x1b)) & 0xFF
+            x3 = ((t11 << 1) ^ (((t11 >> 7) & 1) * 0x1b)) & 0xFF
+            s8 = x0 ^ x1 ^ t9 ^ t10 ^ t11 ^ rk[base + 8]
+            s9 = t8 ^ x1 ^ x2 ^ t10 ^ t11 ^ rk[base + 9]
+            s10 = t8 ^ t9 ^ x2 ^ x3 ^ t11 ^ rk[base + 10]
+            s11 = x0 ^ t8 ^ t9 ^ t10 ^ x3 ^ rk[base + 11]
+            x0 = ((t12 << 1) ^ (((t12 >> 7) & 1) * 0x1b)) & 0xFF
+            x1 = ((t13 << 1) ^ (((t13 >> 7) & 1) * 0x1b)) & 0xFF
+            x2 = ((t14 << 1) ^ (((t14 >> 7) & 1) * 0x1b)) & 0xFF
+            x3 = ((t15 << 1) ^ (((t15 >> 7) & 1) * 0x1b)) & 0xFF
+            s12 = x0 ^ x1 ^ t13 ^ t14 ^ t15 ^ rk[base + 12]
+            s13 = t12 ^ x1 ^ x2 ^ t14 ^ t15 ^ rk[base + 13]
+            s14 = t12 ^ t13 ^ x2 ^ x3 ^ t15 ^ rk[base + 14]
+            s15 = x0 ^ t12 ^ t13 ^ t14 ^ x3 ^ rk[base + 15]
+            r = r + 1
+        base = 16 * self.rounds
+        t0 = SBOX[s0]
+        t1 = SBOX[s5]
+        t2 = SBOX[s10]
+        t3 = SBOX[s15]
+        t4 = SBOX[s4]
+        t5 = SBOX[s9]
+        t6 = SBOX[s14]
+        t7 = SBOX[s3]
+        t8 = SBOX[s8]
+        t9 = SBOX[s13]
+        t10 = SBOX[s2]
+        t11 = SBOX[s7]
+        t12 = SBOX[s12]
+        t13 = SBOX[s1]
+        t14 = SBOX[s6]
+        t15 = SBOX[s11]
+        return [t0 ^ rk[base + 0], t1 ^ rk[base + 1], t2 ^ rk[base + 2], t3 ^ rk[base + 3], t4 ^ rk[base + 4], t5 ^ rk[base + 5], t6 ^ rk[base + 6], t7 ^ rk[base + 7], t8 ^ rk[base + 8], t9 ^ rk[base + 9], t10 ^ rk[base + 10], t11 ^ rk[base + 11], t12 ^ rk[base + 12], t13 ^ rk[base + 13], t14 ^ rk[base + 14], t15 ^ rk[base + 15]]
+
+    def decrypt_block(self, data: list[int]) -> list[int]:
+        rk = self.rk
+        s: list[int] = []
+        base = 16 * self.rounds
+        i = 0
+        while i < 16:
+            s.append(data[i] ^ rk[base + i])
+            i = i + 1
+        r = self.rounds - 1
+        while r >= 0:
+            t: list[int] = []
+            i = 0
+            while i < 16:
+                t.append(INV_SBOX[s[INV_SHIFT[i]]])
+                i = i + 1
+            base = 16 * r
+            i = 0
+            while i < 16:
+                t[i] = t[i] ^ rk[base + i]
+                i = i + 1
+            if r > 0:
+                c = 0
+                while c < 16:
+                    a0 = t[c]
+                    a1 = t[c + 1]
+                    a2 = t[c + 2]
+                    a3 = t[c + 3]
+                    # multiply by 9, 11, 13, 14 via xtime chains
+                    a0_2 = _xt(a0)
+                    a0_4 = _xt(a0_2)
+                    a0_8 = _xt(a0_4)
+                    a1_2 = _xt(a1)
+                    a1_4 = _xt(a1_2)
+                    a1_8 = _xt(a1_4)
+                    a2_2 = _xt(a2)
+                    a2_4 = _xt(a2_2)
+                    a2_8 = _xt(a2_4)
+                    a3_2 = _xt(a3)
+                    a3_4 = _xt(a3_2)
+                    a3_8 = _xt(a3_4)
+                    m9_0 = a0_8 ^ a0
+                    m11_0 = a0_8 ^ a0_2 ^ a0
+                    m13_0 = a0_8 ^ a0_4 ^ a0
+                    m14_0 = a0_8 ^ a0_4 ^ a0_2
+                    m9_1 = a1_8 ^ a1
+                    m11_1 = a1_8 ^ a1_2 ^ a1
+                    m13_1 = a1_8 ^ a1_4 ^ a1
+                    m14_1 = a1_8 ^ a1_4 ^ a1_2
+                    m9_2 = a2_8 ^ a2
+                    m11_2 = a2_8 ^ a2_2 ^ a2
+                    m13_2 = a2_8 ^ a2_4 ^ a2
+                    m14_2 = a2_8 ^ a2_4 ^ a2_2
+                    m9_3 = a3_8 ^ a3
+                    m11_3 = a3_8 ^ a3_2 ^ a3
+                    m13_3 = a3_8 ^ a3_4 ^ a3
+                    m14_3 = a3_8 ^ a3_4 ^ a3_2
+                    t[c] = m14_0 ^ m11_1 ^ m13_2 ^ m9_3
+                    t[c + 1] = m9_0 ^ m14_1 ^ m11_2 ^ m13_3
+                    t[c + 2] = m13_0 ^ m9_1 ^ m14_2 ^ m11_3
+                    t[c + 3] = m11_0 ^ m13_1 ^ m9_2 ^ m14_3
+                    c = c + 4
+            s = t
+            r = r - 1
+        return s

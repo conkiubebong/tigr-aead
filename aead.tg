@@ -1,0 +1,81 @@
+﻿# One interface over the AEAD ciphers, after Go's cipher.AEAD:
+#
+#   from aead import new_aead
+#   a = new_aead("aes-256-gcm", key)       # or "aes-128-gcm", "aes-192-gcm",
+#                                          #    "chacha20-poly1305", "xchacha20-poly1305"
+#   sealed = a.seal(nonce, plaintext, aad)
+#   plain = a.open(nonce, sealed, aad)     # ValueError when authentication fails
+#   a.nonce_size, a.tag_size, a.overhead
+#
+# `try_open` returns an OpenResult instead of raising.
+
+from aes_gcm import AesGcm
+from chacha20poly1305 import ChaCha20Poly1305, new_xchacha20poly1305
+
+class OpenResult:
+    ok: bool
+    plaintext: list[int]
+
+    def __init__(self, ok: bool, plaintext: list[int]) -> None:
+        self.ok = ok
+        self.plaintext = plaintext
+
+class Aead:
+    kind: int
+    gcm: AesGcm
+    cc: ChaCha20Poly1305
+    name: str
+    nonce_size: int
+    tag_size: int
+    overhead: int
+    key_size: int
+
+    def __init__(self, name: str, key: list[int]) -> None:
+        self.name = name
+        self.tag_size = 16
+        self.overhead = 16
+        self.key_size = len(key)
+        n = name.lower().replace("_", "-")
+        if n == "aes-128-gcm" or n == "aes-192-gcm" or n == "aes-256-gcm":
+            want = 16
+            if n == "aes-192-gcm":
+                want = 24
+            if n == "aes-256-gcm":
+                want = 32
+            if len(key) != want:
+                raise ValueError("aead: wrong key length for " + name)
+            self.kind = 0
+            self.gcm = AesGcm(key)
+            self.cc = ChaCha20Poly1305([0] * 32)
+            self.nonce_size = 12
+        elif n == "chacha20-poly1305":
+            self.kind = 1
+            self.cc = ChaCha20Poly1305(key)
+            self.gcm = AesGcm([0] * 16)
+            self.nonce_size = 12
+        elif n == "xchacha20-poly1305":
+            self.kind = 2
+            self.cc = new_xchacha20poly1305(key)
+            self.gcm = AesGcm([0] * 16)
+            self.nonce_size = 24
+        else:
+            raise ValueError("aead: unknown algorithm " + name)
+
+    def seal(self, nonce: list[int], plaintext: list[int], aad: list[int]) -> list[int]:
+        if self.kind == 0:
+            return self.gcm.seal(nonce, plaintext, aad)
+        return self.cc.seal(nonce, plaintext, aad)
+
+    def open(self, nonce: list[int], sealed: list[int], aad: list[int]) -> list[int]:
+        if self.kind == 0:
+            return self.gcm.open(nonce, sealed, aad)
+        return self.cc.open(nonce, sealed, aad)
+
+    def try_open(self, nonce: list[int], sealed: list[int], aad: list[int]) -> OpenResult:
+        try:
+            return OpenResult(True, self.open(nonce, sealed, aad))
+        except ValueError:
+            return OpenResult(False, [])
+
+def new_aead(name: str, key: list[int]) -> Aead:
+    return Aead(name, key)
