@@ -1,0 +1,10 @@
+{
+  "name": "tigr-mqtt",
+  "description": "MQTT 3.1.1 and 5.0: packet codec and client session state machine.",
+  "latest": "",
+  "versions": {},
+  "imports": [
+    "mqtt"
+  ],
+  "verified_targets": []
+}
