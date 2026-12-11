@@ -2,7 +2,7 @@
 
 ## Capabilities
 
-Distribution `tigr-mqtt` exposes `import mqtt`.
+Distribution `tigr-aead` exposes `import aead`.
 
 | Capability | Public API | Verified targets |
 | --- | --- | --- |
