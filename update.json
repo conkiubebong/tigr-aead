@@ -13,7 +13,12 @@
     }
   },
   "imports": [
-    "aead"
+    "aead",
+    "aes",
+    "aes_gcm",
+    "chacha20",
+    "poly1305",
+    "chacha20poly1305"
   ],
   "verified_targets": [
     "windows-x64",
