@@ -7,7 +7,7 @@
 #   plain = a.open(nonce12, sealed, aad)      # ValueError when the tag does not match
 #
 # Never reuse a (key, nonce) pair. Constant time in the key, nonce and data:
-# see the README.
+# see aead/docs/constant-time.md.
 
 from chacha20 import chacha20_xor, chacha20_block, hchacha20
 from poly1305 import Poly1305

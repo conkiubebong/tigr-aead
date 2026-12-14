@@ -9,7 +9,7 @@
 
 | Task | Public API | Source owner |
 | --- | --- | --- |
-| Unified AEAD | `new_aead`, `Aead`, `OpenResult` | `aead.tg` |
+| Unified AEAD | `new_aead`, `Aead`, `OpenResult` | `aead/` |
 | AES | `Aes` | `aes.tg` |
 | AES-GCM | `AesGcm`, `Ghash` | `aes_gcm.tg` |
 | ChaCha20 | `chacha20_xor`, `chacha20_block`, `hchacha20` | `chacha20.tg` |
@@ -18,7 +18,12 @@
 
 ## Source ownership and imports
 
-- `aead.tg`: `aes_gcm`, `chacha20poly1305`.
+- `aead/__init__.tg`: `aes_gcm`, `chacha20poly1305`.
 - `aes_gcm.tg`: `aes`, `subtle` (tigr-sha256).
 - `chacha20poly1305.tg`: `chacha20`, `poly1305`, `subtle` (tigr-sha256).
 - `aes.tg`, `chacha20.tg`, `poly1305.tg`: no imports.
+
+## Documentation, tests and benchmarks
+
+- `aead/docs/`: user documentation; [index](docs/README.md).
+- `tests/`: run `tests/run_tests.ps1`; benchmark in `tests/benchmarks/bench_aead.tg`.

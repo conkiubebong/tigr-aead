@@ -8,7 +8,7 @@
 # affine map) when the module loads, not typed in. MixColumns uses
 # arithmetic xtime with no branches. The S-box lookup itself is indexed by
 # secret data: that is the one cache-timing weakness of table-based AES, see
-# the README ("Constant time"). Prefer ChaCha20-Poly1305 when an attacker can
+# aead/docs/constant-time.md. Prefer ChaCha20-Poly1305 when an attacker can
 # observe the timing of your process.
 
 def _gmul(a: int, b: int) -> int:

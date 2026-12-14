@@ -6,7 +6,7 @@
 #   plain = g.open(nonce, sealed, aad)        # raises ValueError if the tag is wrong
 #
 # GHASH is computed bit by bit with masks: no table indexed by secret data
-# and no branch on it. That costs speed (see the README) but keeps the
+# and no branch on it. That costs speed (see aead/docs/performance.md) but keeps the
 # authentication half of GCM free of cache-timing leaks. The AES half has a
 # secret-indexed S-box lookup, see aes.tg.
 
