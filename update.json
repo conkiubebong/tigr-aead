@@ -1,7 +1,7 @@
 {
   "name": "tigr_aead",
   "description": "AES, AES-GCM, ChaCha20, Poly1305, ChaCha20-Poly1305 and XChaCha20-Poly1305 authenticated encryption for Tigr.",
-  "latest": "v0.1.0",
+  "latest": "v0.2.0",
   "versions": {
     "v0.1.0": {
       "url": "https://github.com/conkiubebong/tigr-aead/releases/download/v0.1.0/tigr-aead-v0.1.0.zip",
@@ -9,6 +9,14 @@
       "date": "2026-12-12",
       "dependencies": {
         "tigr-sha256": "v0.2.1"
+      }
+    },
+    "v0.2.0": {
+      "url": "https://github.com/conkiubebong/tigr_aead/releases/download/v0.2.0/tigr_aead-v0.2.0.zip",
+      "sha256": "b69517d6ede18fc374c8e240532419918c769306110533eade4151436676178c",
+      "date": "2026-12-15",
+      "dependencies": {
+        "tigr_sha256": "v0.4.0"
       }
     }
   },
@@ -21,7 +29,6 @@
     "chacha20poly1305"
   ],
   "verified_targets": [
-    "windows-x64",
-    "linux-x64"
+    "windows-x64"
   ]
 }
