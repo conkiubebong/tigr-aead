@@ -1,5 +1,5 @@
 ﻿# Throughput of the AEAD ciphers.
-#   daomai build tests/benchmarks/bench_aead.tg --path . --path ../tigr-sha256 --release -o bench.exe
+#   daomai build tests/benchmarks/bench_aead.tg --path . --path ../tigr_sha256 --release -o bench.exe
 import time
 from aead import new_aead
 

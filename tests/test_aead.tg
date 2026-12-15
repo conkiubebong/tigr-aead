@@ -1,6 +1,6 @@
 # AES, AES-GCM, ChaCha20, Poly1305, ChaCha20-Poly1305 and XChaCha20-Poly1305 tests.
-# Run from the repository root with tigr-sha256 checked out beside it:
-#   daomai run --path . --path tests --path ../tigr-sha256 tests/test_aead.tg
+# Run from the repository root with tigr_sha256 checked out beside it:
+#   daomai run --path . --path tests --path ../tigr_sha256 tests/test_aead.tg
 from support import Checker, unhex, tohex, ascii_bytes, repeat_byte, read_lines
 from aes import Aes
 from aes_gcm import AesGcm
