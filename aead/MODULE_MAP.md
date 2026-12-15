@@ -1,9 +1,9 @@
 ﻿# Module map
 
-**tigr-aead**: authenticated encryption.
+**tigr_aead**: authenticated encryption.
 
-- Distribution: `tigr-aead`. Imports: `aead`, `aes`, `aes_gcm`, `chacha20`, `poly1305`, `chacha20poly1305`.
-- Dependency: `tigr-sha256` (`subtle`: `ct_eq_bytes`).
+- Distribution: `tigr_aead`. Imports: `aead`, `aes`, `aes_gcm`, `chacha20`, `poly1305`, `chacha20poly1305`.
+- Dependency: `tigr_sha256` (`subtle`: `ct_eq_bytes`).
 
 ## Capabilities
 
@@ -19,8 +19,8 @@
 ## Source ownership and imports
 
 - `aead/__init__.tg`: `aes_gcm`, `chacha20poly1305`.
-- `aes_gcm.tg`: `aes`, `subtle` (tigr-sha256).
-- `chacha20poly1305.tg`: `chacha20`, `poly1305`, `subtle` (tigr-sha256).
+- `aes_gcm.tg`: `aes`, `subtle` (tigr_sha256).
+- `chacha20poly1305.tg`: `chacha20`, `poly1305`, `subtle` (tigr_sha256).
 - `aes.tg`, `chacha20.tg`, `poly1305.tg`: no imports.
 
 ## Documentation, tests and benchmarks

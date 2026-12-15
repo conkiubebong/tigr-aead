@@ -1,4 +1,4 @@
-# tigr-aead documentation
+# tigr_aead documentation
 
 - [The `aead` interface](aead.md): choosing an algorithm, sealing, opening, errors.
 - [Ciphers](ciphers.md): AES-GCM, ChaCha20-Poly1305, AES, ChaCha20 and Poly1305 used directly.

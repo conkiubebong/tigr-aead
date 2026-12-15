@@ -1,14 +1,14 @@
-﻿# tigr-aead
+﻿# tigr_aead
 
 Authenticated encryption for Tigr: AES-GCM, ChaCha20-Poly1305 and XChaCha20-Poly1305 behind one small interface, plus the building blocks AES, ChaCha20 and Poly1305. Tested on Windows x64 and Linux x64.
 
 ## Install
 
 ```
-daomai install tigr-aead
+daomai install tigr_aead
 ```
 
-It depends on `tigr-sha256` (`subtle`, for the constant-time tag compare).
+It depends on `tigr_sha256` (`subtle`, for the constant-time tag compare).
 
 ## Quick start
 

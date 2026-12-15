@@ -100,4 +100,4 @@ def main() -> None:
 main()
 ```
 
-To check a received tag, compare with `ct_eq_bytes` from the `subtle` module of `tigr-sha256`, not with `==`.
+To check a received tag, compare with `ct_eq_bytes` from the `subtle` module of `tigr_sha256`, not with `==`.

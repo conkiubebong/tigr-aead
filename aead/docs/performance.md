@@ -10,10 +10,10 @@ Native release build, DaoMai 0.2.4, Windows x64, 1 MiB messages, with [bench_aea
 | AES-128-GCM | about 5-6 MB/s (about 1.8 before the AES rewrite) |
 | AES-256-GCM | about 4-5 MB/s |
 
-Build the benchmark from the repository root, with `tigr-sha256` checked out beside it:
+Build the benchmark from the repository root, with `tigr_sha256` checked out beside it:
 
 ```sh
-daomai build tests/benchmarks/bench_aead.tg --path . --path ../tigr-sha256 --release -o bench.exe
+daomai build tests/benchmarks/bench_aead.tg --path . --path ../tigr_sha256 --release -o bench.exe
 ```
 
 ## Design

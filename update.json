@@ -1,5 +1,5 @@
 {
-  "name": "tigr-aead",
+  "name": "tigr_aead",
   "description": "AES, AES-GCM, ChaCha20, Poly1305, ChaCha20-Poly1305 and XChaCha20-Poly1305 authenticated encryption for Tigr.",
   "latest": "v0.1.0",
   "versions": {

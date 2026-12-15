@@ -2,7 +2,7 @@
 
 ## Run the tests
 
-From the repository root, with `tigr-sha256` checked out beside it:
+From the repository root, with `tigr_sha256` checked out beside it:
 
 ```sh
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/run_tests.ps1
