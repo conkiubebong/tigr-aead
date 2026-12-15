@@ -4,7 +4,16 @@
   "summary": "Authenticated encryption: AES-GCM, ChaCha20-Poly1305 and XChaCha20-Poly1305 behind one interface, plus AES, ChaCha20 and Poly1305 primitives.",
   "domain": "crypto",
   "use_when": "Encrypt and authenticate data with AES-GCM or ChaCha20-Poly1305; for MACs or key derivation use tigr_hmac.",
-  "keywords": ["aead", "aes-gcm", "chacha20", "poly1305", "xchacha20", "encryption", "seal", "open"],
+  "keywords": [
+    "aead",
+    "aes-gcm",
+    "chacha20",
+    "poly1305",
+    "xchacha20",
+    "encryption",
+    "seal",
+    "open"
+  ],
   "latest": "v0.2.1",
   "versions": {
     "v0.1.0": {
